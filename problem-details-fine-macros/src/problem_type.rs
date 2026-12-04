@@ -6,7 +6,7 @@ use syn::{
 };
 
 use crate::{
-    Errors, attrs, detail,
+    Errors, attrs, crate_path, detail,
     detail_duplicate::{self, DetailDuplicate},
     fixed::{self, FixedEntry},
     status, uri,
@@ -36,6 +36,8 @@ struct Args {
     omit_instance: Option<Ident>,
     /// The entries of `fixed(..)`.
     fixed: Option<Vec<FixedEntry>>,
+    /// The path to `problem_details_fine` in the generated code.
+    krate: Option<Path>,
 }
 
 impl Args {
@@ -43,7 +45,9 @@ impl Args {
         let mut args = Self::default();
         let parser = syn::meta::parser(|meta| {
             let path = &meta.path;
-            if path.is_ident("type") {
+            if path.is_ident("crate") {
+                crate_path::parse(&meta, &mut args.krate)?;
+            } else if path.is_ident("type") {
                 args.type_uri = Some(meta.value()?.parse()?);
             } else if path.is_ident("status") {
                 let expr: Expr = meta.value()?.parse()?;
@@ -97,7 +101,7 @@ impl Args {
                 })?;
             } else {
                 return Err(meta.error(
-                    "unknown `problem_type` argument; expected one of `type`, `status`, `title`, `detail`, \
+                    "unknown `problem_type` argument; expected one of `crate`, `type`, `status`, `title`, `detail`, \
                      `detail_with`, `detail_as`, `detail_duplicate`, `fixed`, `tag`, `wrap`, `schema_title`, \
                      `payload_schema`, `omit`",
                 ));
@@ -116,7 +120,8 @@ enum Layout {
 }
 
 pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = Args::parse(args)?;
+    let mut args = Args::parse(args)?;
+    let krate = crate_path::or_default(args.krate.take());
     let mut input: DeriveInput = syn::parse2(item)?;
     let mut errors = Errors::default();
 
@@ -265,12 +270,13 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
     }
     let mut fixed = Vec::new();
     for entry in fixed_entries {
-        match fixed::expand(entry) {
+        match fixed::expand(&krate, entry) {
             Ok(tokens) => fixed.push(tokens),
             Err(error) => errors.push(error),
         }
     }
     let tag_field = tag_field(
+        &krate,
         &members,
         args.detail_as.as_ref(),
         args.detail_duplicate.as_ref(),
@@ -282,9 +288,9 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
     let ident = input.ident.clone();
     let has_payload = !matches!(layout, Layout::None);
     let extensions = match &layout {
-        Layout::None => quote!(::problem_details_fine::__private::Extensions::None),
-        Layout::Flatten => quote!(::problem_details_fine::__private::Extensions::Flatten),
-        Layout::Wrap(key) => quote!(::problem_details_fine::__private::Extensions::Wrap(#key)),
+        Layout::None => quote!(#krate::__private::Extensions::None),
+        Layout::Flatten => quote!(#krate::__private::Extensions::Flatten),
+        Layout::Wrap(key) => quote!(#krate::__private::Extensions::Wrap(#key)),
     };
 
     // The payload twin is a copy of the item. Through `#[serde(remote)]`, it serializes the extension members of
@@ -308,45 +314,49 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
             Data::Union(_) => {}
         }
         let remote = LitStr::new(&ident.to_string(), ident.span());
+        let serde = LitStr::new(
+            &quote!(#krate::__private::serde).to_string(),
+            Span::call_site(),
+        );
         let item = quote! {
             #[derive(
-                ::problem_details_fine::__private::serde::Serialize,
-                ::problem_details_fine::__private::__ProblemHelpers,
+                #krate::__private::serde::Serialize,
+                #krate::__private::__ProblemHelpers,
             )]
-            #[serde(crate = "::problem_details_fine::__private::serde", remote = #remote)]
+            #[serde(crate = #serde, remote = #remote)]
             #[allow(dead_code, clippy::all)]
             #twin
         };
         match &args.payload_schema {
             // The macro derives the schema only if `payload_schema` is absent.
-            None => quote!(::problem_details_fine::__problem_payload! { #item }),
+            None => quote!(#krate::__problem_payload! { #item }),
             Some(_) => item,
         }
     });
 
     let serialize_extensions = match &layout {
-        Layout::None => quote!(::problem_details_fine::__private::serialize_no_extensions(
+        Layout::None => quote!(#krate::__private::serialize_no_extensions(
             serializer
         )),
         Layout::Flatten => quote!(__ProblemPayload::serialize(self, serializer)),
         Layout::Wrap(key) => quote! {
             struct __ProblemWrapped<'a>(&'a #ident);
-            impl ::problem_details_fine::__private::serde::Serialize for __ProblemWrapped<'_> {
+            impl #krate::__private::serde::Serialize for __ProblemWrapped<'_> {
                 fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
                 where
-                    S: ::problem_details_fine::__private::serde::Serializer,
+                    S: #krate::__private::serde::Serializer,
                 {
                     __ProblemPayload::serialize(self.0, serializer)
                 }
             }
-            ::problem_details_fine::__private::serialize_wrapped(serializer, #key, &__ProblemWrapped(self))
+            #krate::__private::serialize_wrapped(serializer, #key, &__ProblemWrapped(self))
         },
     };
 
-    let utoipa = quote!(::problem_details_fine::__private::utoipa);
+    let utoipa = quote!(#krate::__private::utoipa);
     let schema_body = match (&args.payload_schema, has_payload) {
         (Some(path), _) => quote! {
-            ::problem_details_fine::__private::problem_schema::<#ident>(
+            #krate::__private::problem_schema::<#ident>(
                 ::core::option::Option::Some(#path()),
                 ::std::vec::Vec::new(),
             )
@@ -354,13 +364,13 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
         (None, true) => quote! {
             let mut definitions = ::std::vec::Vec::new();
             <__ProblemPayload as #utoipa::ToSchema>::schemas(&mut definitions);
-            ::problem_details_fine::__private::problem_schema::<#ident>(
+            #krate::__private::problem_schema::<#ident>(
                 ::core::option::Option::Some(<__ProblemPayload as #utoipa::PartialSchema>::schema()),
                 definitions,
             )
         },
         (None, false) => quote! {
-            ::problem_details_fine::__private::problem_schema::<#ident>(
+            #krate::__private::problem_schema::<#ident>(
                 ::core::option::Option::None,
                 ::std::vec::Vec::new(),
             )
@@ -374,20 +384,20 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
         Some(name) => quote!(::core::option::Option::Some(#name)),
         None => quote!(::core::option::Option::None),
     };
-    let detail_duplicate = detail_duplicate::expand(args.detail_duplicate.as_ref());
+    let detail_duplicate = detail_duplicate::expand(&krate, args.detail_duplicate.as_ref());
 
     Ok(quote! {
-        #[derive(::problem_details_fine::__private::__ProblemHelpers)]
+        #[derive(#krate::__private::__ProblemHelpers)]
         #input
 
         const _: () = {
             #twin
 
-            impl ::problem_details_fine::ProblemType for #ident {
+            impl #krate::ProblemType for #ident {
                 const TYPE: &'static str = #type_;
                 const TAG: ::core::option::Option<&'static str> = #tag;
-                const STATUS: ::problem_details_fine::__private::http::StatusCode =
-                    ::problem_details_fine::__private::status(#status);
+                const STATUS: #krate::__private::http::StatusCode =
+                    #krate::__private::status(#status);
                 const TITLE: &'static str = #title;
                 const SCHEMA_TITLE: &'static str = #schema_title;
 
@@ -397,52 +407,52 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 }
             }
 
-            impl ::problem_details_fine::__private::ProblemTypeImpl for #ident {
-                const __EXTENSIONS: ::problem_details_fine::__private::Extensions = #extensions;
-                const __TAG_FIELD: ::problem_details_fine::__private::TagField = #tag_field;
-                const __OMIT: ::problem_details_fine::__private::Omit = ::problem_details_fine::__private::Omit {
+            impl #krate::__private::ProblemTypeImpl for #ident {
+                const __EXTENSIONS: #krate::__private::Extensions = #extensions;
+                const __TAG_FIELD: #krate::__private::TagField = #tag_field;
+                const __OMIT: #krate::__private::Omit = #krate::__private::Omit {
                     detail: #omit_detail,
                     instance: #omit_instance,
                 };
                 const __DETAIL_AS: ::core::option::Option<&'static str> = #detail_as;
-                const __DETAIL_DUPLICATE: ::core::option::Option<::problem_details_fine::__private::DetailDuplicate> =
+                const __DETAIL_DUPLICATE: ::core::option::Option<#krate::__private::DetailDuplicate> =
                     #detail_duplicate;
                 const __DETAIL_ALWAYS: bool = #always_detail;
                 #[allow(clippy::unnecessary_cast)]
-                const __FIXED: &'static [::problem_details_fine::__private::Fixed] = &[#(#fixed),*];
+                const __FIXED: &'static [#krate::__private::Fixed] = &[#(#fixed),*];
                 const __OPEN_MEMBERS: bool = #open_members;
                 const __ID: &'static str = ::core::concat!(::core::module_path!(), "::", #ident_str);
 
                 fn __serialize_extensions<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
                 where
-                    S: ::problem_details_fine::__private::serde::Serializer,
+                    S: #krate::__private::serde::Serializer,
                 {
                     #serialize_extensions
                 }
 
-                fn __resolved() -> &'static ::problem_details_fine::__private::Resolved {
-                    static RESOLVED: ::std::sync::OnceLock<::problem_details_fine::__private::Resolved> =
+                fn __resolved() -> &'static #krate::__private::Resolved {
+                    static RESOLVED: ::std::sync::OnceLock<#krate::__private::Resolved> =
                         ::std::sync::OnceLock::new();
                     RESOLVED.get_or_init(|| {
-                        ::problem_details_fine::__private::Resolved::new(
-                            <Self as ::problem_details_fine::ProblemType>::TYPE,
-                            <Self as ::problem_details_fine::ProblemType>::TAG,
+                        #krate::__private::Resolved::new(
+                            <Self as #krate::ProblemType>::TYPE,
+                            <Self as #krate::ProblemType>::TAG,
                         )
                     })
                 }
             }
 
             /// Serializes the complete problem details document.
-            impl ::problem_details_fine::__private::serde::Serialize for #ident {
+            impl #krate::__private::serde::Serialize for #ident {
                 fn serialize<S>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error>
                 where
-                    S: ::problem_details_fine::__private::serde::Serializer,
+                    S: #krate::__private::serde::Serializer,
                 {
-                    ::problem_details_fine::__private::serialize_problem(self, serializer)
+                    #krate::__private::serialize_problem(self, serializer)
                 }
             }
 
-            ::problem_details_fine::__if_utoipa! {
+            #krate::__if_utoipa! {
                 impl #utoipa::PartialSchema for #ident {
                     fn schema() -> #utoipa::openapi::RefOr<#utoipa::openapi::schema::Schema> {
                         #schema_body
@@ -460,16 +470,16 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
                         ::std::string::String,
                         #utoipa::openapi::RefOr<#utoipa::openapi::response::Response>,
                     > {
-                        ::problem_details_fine::__private::problem_responses::<Self>()
+                        #krate::__private::problem_responses::<Self>()
                     }
                 }
             }
 
-            ::problem_details_fine::__if_axum! {
-                impl ::problem_details_fine::__private::axum::response::IntoResponse for #ident {
-                    fn into_response(self) -> ::problem_details_fine::__private::axum::response::Response {
-                        ::problem_details_fine::__private::into_response(
-                            <Self as ::problem_details_fine::ProblemType>::STATUS,
+            #krate::__if_axum! {
+                impl #krate::__private::axum::response::IntoResponse for #ident {
+                    fn into_response(self) -> #krate::__private::axum::response::Response {
+                        #krate::__private::into_response(
+                            <Self as #krate::ProblemType>::STATUS,
                             &self,
                         )
                     }
@@ -984,6 +994,7 @@ fn check_retrofit(
 /// The `__TAG_FIELD` value: whether the extension members, including the `detail_as`, `detail_duplicate` and fixed
 /// members, include a `tag` member.
 fn tag_field(
+    krate: &Path,
     members: &Members,
     detail_as: Option<&LitStr>,
     duplicate: Option<&DetailDuplicate>,
@@ -994,11 +1005,11 @@ fn tag_field(
         || duplicate.is_some_and(|duplicate| duplicate.name == "tag")
         || fixed.iter().any(|entry| entry.name == "tag");
     if named_tag {
-        quote!(::problem_details_fine::__private::TagField::Yes)
+        quote!(#krate::__private::TagField::Yes)
     } else if members.flattened {
-        quote!(::problem_details_fine::__private::TagField::Unknown)
+        quote!(#krate::__private::TagField::Unknown)
     } else {
-        quote!(::problem_details_fine::__private::TagField::No)
+        quote!(#krate::__private::TagField::No)
     }
 }
 

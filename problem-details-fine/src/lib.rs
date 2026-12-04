@@ -350,6 +350,7 @@ pub use problem::{ExtensionError, ProblemDetails, ProblemSet, ProblemType};
 /// | `schema_title = "..."` | No | The title of the Openapi schema. See [Schema title](#schema-title) for the default. |
 /// | `payload_schema = path` | No | A `fn() -> RefOr<Schema>` for the schema of the extension members. The macro then does not derive it. |
 /// | `omit(detail, instance)` | No | Leaves `detail`, `instance` or both out of the Openapi schema. See [Omitted members](#omitted-members). |
+/// | `crate = "<path>"` | No | The path to this crate in the generated code. The default is `::problem_details_fine`. See [Crate path](#crate-path). |
 ///
 /// #### Detail of an enum variant
 ///
@@ -598,6 +599,39 @@ pub use problem::{ExtensionError, ProblemDetails, ProblemSet, ProblemType};
 /// can be named `tag`, unless the `tag` argument of this macro adds the `tag` member of the document. See
 /// [Tag URIs](crate#tag-uris).
 ///
+/// # Crate path
+///
+/// The generated code refers to this crate as `::problem_details_fine`. This path does not resolve in two cases:
+///
+/// - Your `Cargo.toml` gives the dependency a different name.
+/// - Your crate does not depend on `problem-details-fine` directly, but uses it through a crate that re-exports it.
+///
+/// In these cases, set `crate = "<path>"` to a path that reaches this crate from the code that uses the macro. The
+/// path must be valid at each use of the problem type, so use a path that starts with `::` or `crate::`.
+///
+/// ```rust
+/// /// Re-exports `problem-details-fine` under a different name.
+/// mod framework {
+///     pub(crate) use problem_details_fine as problem_details;
+/// }
+///
+/// use framework::problem_details::problem_type;
+///
+/// #[problem_type(
+///     crate = "crate::framework::problem_details",
+///     type = "https://example.com/problems/not-found",
+///     status = NOT_FOUND,
+///     title = "Not found",
+/// )]
+/// #[derive(Debug)]
+/// struct NotFound;
+/// # fn main() {
+/// # assert_eq!(serde_json::to_value(NotFound).unwrap()["status"], 404);
+/// # }
+/// ```
+///
+/// [`problem_set`] has the same argument.
+///
 /// # Generated implementations
 ///
 /// | Feature | Implementations for the type |
@@ -668,6 +702,12 @@ pub use problem_details_fine_macros::problem_type;
 /// `documents(...)` lists problem types and problem sets that the operation can return, but that a different
 /// part of the service makes. Examples are extractors and middleware. The macro adds them to the Openapi
 /// documentation only (feature `utoipa`). The enum cannot hold them.
+///
+/// # `crate = "..."`
+///
+/// `crate = "<path>"` sets the path to this crate in the generated code. The default is `::problem_details_fine`.
+/// For example, use `#[problem_set(crate = "crate::framework::problem_details")]` if a re-export is the only path to
+/// this crate. See [Crate path](crate::problem_type#crate-path).
 ///
 /// # Generated implementations
 ///

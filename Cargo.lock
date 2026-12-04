@@ -245,6 +245,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "crate-path-tests"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "problem-details-fine",
+ "serde",
+ "serde_json",
+ "utoipa",
+]
+
+[[package]]
 name = "criterion"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

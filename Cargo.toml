@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["problem-details-fine", "problem-details-fine-macros"]
+members = ["problem-details-fine", "problem-details-fine-macros", "crate-path-tests"]
 
 [workspace.package]
 authors = ["Vegard Sandengen <vegardsandengen@proton.me>"]

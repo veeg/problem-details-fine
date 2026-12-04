@@ -1,0 +1,23 @@
+error: `crate` must be a path, for example `crate = "::my_crate::problem_details_fine"`
+ --> tests/ui/problem_type/crate_path.rs:3:24
+  |
+3 | #[problem_type(crate = "not a path", type = "tag:x.test,2025:A", status = NOT_FOUND, title = "A")]
+  |                        ^^^^^^^^^^^^
+
+error: expected string literal
+ --> tests/ui/problem_type/crate_path.rs:6:24
+  |
+6 | #[problem_type(crate = ::problem_details_fine, type = "tag:x.test,2025:B", status = NOT_FOUND, title = "B")]
+  |                        ^
+
+error: `crate` is already set
+  --> tests/ui/problem_type/crate_path.rs:11:5
+   |
+11 |     crate = "::problem_details_fine",
+   |     ^^^^^
+
+error[E0433]: cannot find `missing` in the list of imported crates
+  --> tests/ui/problem_type/crate_path.rs:18:24
+   |
+18 | #[problem_type(crate = "::missing", type = "tag:x.test,2025:D", status = NOT_FOUND, title = "D")]
+   |                        ^^^^^^^^^^^ could not find `missing` in the list of imported crates

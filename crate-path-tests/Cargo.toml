@@ -1,0 +1,22 @@
+[package]
+name = "crate-path-tests"
+description = "Tests for the `crate = \"...\"` argument of `problem_type` and `problem_set`"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version = "0.0.0"
+publish = false
+
+[features]
+utoipa = ["pdf/utoipa", "dep:utoipa"]
+axum = ["pdf/axum", "dep:axum"]
+
+[dependencies]
+# Renamed, so that `::problem_details_fine` does not resolve in this crate. The macros must use the `crate` path.
+pdf = { package = "problem-details-fine", path = "../problem-details-fine" }
+serde = { version = "1", features = ["derive"] }
+utoipa = { version = "6", optional = true }
+axum = { version = "0.8", optional = true, default-features = false }
+
+[dev-dependencies]
+serde_json = "1"

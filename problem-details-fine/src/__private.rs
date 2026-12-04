@@ -69,7 +69,7 @@ macro_rules! __if_axum {
 macro_rules! __problem_payload {
     ($($item:tt)*) => {
         // The `ToSchema` derive generates paths that start with `utoipa::`.
-        use ::problem_details_fine::__private::utoipa;
+        use $crate::__private::utoipa;
         #[derive(utoipa::ToSchema)]
         $($item)*
     };

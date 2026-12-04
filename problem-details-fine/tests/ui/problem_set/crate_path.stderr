@@ -1,0 +1,11 @@
+error: `crate` must be a path, for example `crate = "::my_crate::problem_details_fine"`
+ --> tests/ui/problem_set/crate_path.rs:6:23
+  |
+6 | #[problem_set(crate = "not a path")]
+  |                       ^^^^^^^^^^^^
+
+error: `crate` is already set
+  --> tests/ui/problem_set/crate_path.rs:11:49
+   |
+11 | #[problem_set(crate = "::problem_details_fine", crate = "::problem_details_fine")]
+   |                                                 ^^^^^

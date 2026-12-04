@@ -3,7 +3,7 @@
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::{
-    Attribute, Expr, ExprLit, Ident, Lit, LitStr, Token, Type, UnOp, parse::ParseStream,
+    Attribute, Expr, ExprLit, Ident, Lit, LitStr, Path, Token, Type, UnOp, parse::ParseStream,
     spanned::Spanned,
 };
 
@@ -98,8 +98,8 @@ pub(crate) fn doc(attrs: &[Attribute], member: &str) -> syn::Result<String> {
     Ok(lines.join("\n").trim().to_owned())
 }
 
-/// Makes the `::problem_details_fine::__private::Fixed { name, description, value }` expression for one entry.
-pub(crate) fn expand(entry: &FixedEntry) -> syn::Result<TokenStream> {
+/// Makes the `<crate>::__private::Fixed { name, description, value }` expression for one entry.
+pub(crate) fn expand(krate: &Path, entry: &FixedEntry) -> syn::Result<TokenStream> {
     let FixedEntry {
         name,
         name_span,
@@ -138,10 +138,10 @@ pub(crate) fn expand(entry: &FixedEntry) -> syn::Result<TokenStream> {
         }
     };
     Ok(quote! {
-        ::problem_details_fine::__private::Fixed {
+        #krate::__private::Fixed {
             name: #name,
             description: #doc,
-            value: ::problem_details_fine::__private::FixedValue::#variant(#checked),
+            value: #krate::__private::FixedValue::#variant(#checked),
         }
     })
 }

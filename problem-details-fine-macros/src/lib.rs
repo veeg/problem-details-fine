@@ -1,11 +1,12 @@
 //! Procedural macros for [`problem-details-fine`](https://docs.rs/problem-details-fine).
 //!
 //! Use the macros from `problem_details_fine`. The generated code uses paths that start with
-//! `::problem_details_fine`.
+//! `::problem_details_fine`, or with the path in the `crate = "..."` argument.
 
 use proc_macro::TokenStream;
 
 mod attrs;
+mod crate_path;
 mod detail;
 mod detail_duplicate;
 mod fixed;

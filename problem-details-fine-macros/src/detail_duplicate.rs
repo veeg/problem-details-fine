@@ -3,7 +3,7 @@
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
-use syn::{Attribute, LitStr, Token, meta::ParseNestedMeta};
+use syn::{Attribute, LitStr, Path, Token, meta::ParseNestedMeta};
 
 use crate::fixed;
 
@@ -48,7 +48,7 @@ pub(crate) fn parse(meta: &ParseNestedMeta) -> syn::Result<DetailDuplicate> {
 }
 
 /// Makes the `__DETAIL_DUPLICATE` value.
-pub(crate) fn expand(duplicate: Option<&DetailDuplicate>) -> TokenStream {
+pub(crate) fn expand(krate: &Path, duplicate: Option<&DetailDuplicate>) -> TokenStream {
     let Some(DetailDuplicate { name, doc, .. }) = duplicate else {
         return quote!(::core::option::Option::None);
     };
@@ -58,7 +58,7 @@ pub(crate) fn expand(duplicate: Option<&DetailDuplicate>) -> TokenStream {
         quote!(::core::option::Option::Some(#doc))
     };
     quote! {
-        ::core::option::Option::Some(::problem_details_fine::__private::DetailDuplicate {
+        ::core::option::Option::Some(#krate::__private::DetailDuplicate {
             name: #name,
             description: #description,
         })
