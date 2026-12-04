@@ -16,18 +16,22 @@ A release publishes `problem-details-fine` and `problem-details-fine-macros` to 
 release-plz writes the changelog from the commit messages. Write commit messages in the
 [Conventional Commits](https://www.conventionalcommits.org) format, for example `fix: ...` or `build(ci): ...`.
 
-## Before the first release
+## Trusted publishing
 
-The `release` job publishes with the `CARGO_REGISTRY_TOKEN` secret. If the secret is not set, the job uses
-crates.io trusted publishing.
+The `release` job publishes with crates.io trusted publishing. It uses no API token. release-plz exchanges the
+GitHub OIDC token of the job for a short-lived crates.io token.
 
-crates.io accepts trusted publishing only for a crate that already exists. Thus, for the first release:
+Each crate needs a trusted publisher on crates.io. On the settings page of `problem-details-fine` and of
+`problem-details-fine-macros`, add a GitHub trusted publisher with these values:
 
-1. Make a crates.io API token with the `publish-new` and `publish-update` scopes.
-2. Add it as the repository secret `CARGO_REGISTRY_TOKEN`.
+| Field | Value |
+|---|---|
+| Repository owner | `veeg` |
+| Repository name | `problem-details-fine` |
+| Workflow filename | `release.yml` |
 
-After the first release, you can configure trusted publishing for both crates on crates.io, and then remove the
-secret.
+crates.io accepts trusted publishing only for a crate that already exists. To add a new crate to the workspace,
+publish its first version by hand with `cargo publish`. Then add its trusted publisher.
 
 ## Release steps
 
